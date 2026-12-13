@@ -1,0 +1,42 @@
+{
+    "configuration": {
+        "seed": 42,
+        "distance": 5,
+        "rounds": 3,
+        "noise": 0.003,
+        "shots": 20000
+    },
+    "dataset": {
+        "detectors": 72,
+        "logical_failures": 32,
+        "baseline_ler": 0.0015999999595806003,
+        "train_shots": 14000,
+        "validation_shots": 3000,
+        "test_shots": 3000,
+        "train_failures": 22,
+        "validation_failures": 5,
+        "test_failures": 5
+    },
+    "classification_metrics": {
+        "accuracy": 0.9983333333333333,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "roc_auc": 0.9370283806343906,
+        "pr_auc": 0.09180369774570757
+    },
+    "validation_threshold": {
+        "threshold": 0.026202020202020202,
+        "retention": 0.7373333333333333,
+        "conditional_ler": 0.0004520795660036166
+    },
+    "test_postselection": {
+        "threshold": 0.026202020202020202,
+        "accepted": 2228,
+        "rejected": 772,
+        "retention": 0.7426666666666667,
+        "rejection": 0.2573333333333333,
+        "conditional_ler": 0.0
+    },
+    "interpretation": "The GNN predicts PyMatching logical failures and ranks shots for post-selection. It is not a standalone QEC decoder."
+}
