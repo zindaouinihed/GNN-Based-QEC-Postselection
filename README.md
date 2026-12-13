@@ -1,9 +1,6 @@
 # GNN-Based-QEC-Postselection
 A spatiotemporal Graph Neural Network (GNN) for predicting logical failures and performing risk-based post-selection in the rotated surface code. Built with Stim, PyMatching, and PyTorch. This project explores machine-learning-assisted quantum error correction.
 
-# GNN-Based QEC Post-Selection
-A Graph Neural Network (GNN)-based approach for predicting logical failures and performing risk-based post-selection in the rotated surface code.
-
 ## Project Overview
 This project explores the use of Graph Neural Networks to estimate the risk of logical failures in quantum error correction (QEC).
 
