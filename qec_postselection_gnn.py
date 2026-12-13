@@ -1447,12 +1447,6 @@ torch.save(
 # 25. SAVE EXPERIMENT RESULTS
 # ============================================================
 
-
-
-# ============================================================
-# 25. SAVE EXPERIMENT RESULTS
-# ============================================================
-
 n_failures = int(labels.sum())
 
 n_train_failures = int(labels[train_idx].sum())
