@@ -31,6 +31,7 @@ from sklearn.metrics import (
     average_precision_score,
     confusion_matrix,
     ConfusionMatrixDisplay,
+     precision_recall_curve,
 )
 
 # ============================================================
@@ -148,9 +149,9 @@ circuit = stim.Circuit.generated(
     before_measure_flip_probability=NOISE,
     before_round_data_depolarization=NOISE,
 )
-
+print("Number of qubits:", circuit.num_qubits)
+print("Number of detectors:", circuit.num_detectors)
 print("Circuit generated successfully.")
-
 print("Qubits:", circuit.num_qubits)
 print("Detectors:", circuit.num_detectors)
 print("Observables:", circuit.num_observables)
@@ -576,7 +577,7 @@ if n_positive == 0:
     )
 
 pos_weight = torch.tensor(
-    [n_negative / max(n_positive, 1)],
+    [np.sqrt(n_negative / max(n_positive, 1))],
     dtype=torch.float32,
     device=DEVICE
 )
@@ -642,65 +643,54 @@ def evaluate_loss(index_array):
     return total_loss / max(total_count, 1)
 
 
+
 # ============================================================
-# 12. TRAINING
+# 12. TRAINING WITH ADAPTIVE LEARNING RATE
 # ============================================================
 
 print("\nStarting GNN training...")
 
 training_losses = []
-
 validation_losses = []
 
 best_val_loss = float("inf")
-
 best_state = None
 
 patience = 7
-
 epochs_without_improvement = 0
+
+# Reduce learning rate when validation loss stops improving
+scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+    optimizer,
+    mode="min",
+    factor=0.5,
+    patience=2,
+    min_lr=1e-5
+)
 
 for epoch in range(EPOCHS):
 
     model.train()
 
-    shuffled = np.random.permutation(
-        train_idx
-    )
+    shuffled = np.random.permutation(train_idx)
 
     total_loss = 0.0
-
     total_count = 0
 
-    for start in range(
-        0,
-        len(shuffled),
-        BATCH_SIZE
-    ):
+    for start in range(0, len(shuffled), BATCH_SIZE):
 
         batch_indices = shuffled[
             start:start + BATCH_SIZE
         ]
 
-        batch_x = X[
-            batch_indices
-        ].to(DEVICE)
-
-        batch_y = Y[
-            batch_indices
-        ].to(DEVICE)
+        batch_x = X[batch_indices].to(DEVICE)
+        batch_y = Y[batch_indices].to(DEVICE)
 
         optimizer.zero_grad(set_to_none=True)
 
-        logits = model(
-            batch_x,
-            A
-        )
+        logits = model(batch_x, A)
 
-        loss = criterion(
-            logits,
-            batch_y
-        )
+        loss = criterion(logits, batch_y)
 
         loss.backward()
 
@@ -714,23 +704,25 @@ for epoch in range(EPOCHS):
         count = len(batch_indices)
 
         total_loss += loss.item() * count
-
         total_count += count
 
-    train_loss = (
-        total_loss / max(total_count, 1)
-    )
+    train_loss = total_loss / max(total_count, 1)
 
     val_loss = evaluate_loss(val_idx)
 
-    training_losses.append(train_loss)
+    # Adjust learning rate based on validation loss
+    scheduler.step(val_loss)
 
+    training_losses.append(train_loss)
     validation_losses.append(val_loss)
+
+    current_lr = optimizer.param_groups[0]["lr"]
 
     print(
         f"Epoch {epoch + 1}/{EPOCHS} "
         f"- Train loss: {train_loss:.6f} "
-        f"- Val loss: {val_loss:.6f}"
+        f"- Val loss: {val_loss:.6f} "
+        f"- LR: {current_lr:.6f}"
     )
 
     if val_loss < best_val_loss:
@@ -758,6 +750,8 @@ if best_state is not None:
 
     model.load_state_dict(best_state)
 
+print("\nTraining completed.")
+print(f"Best validation loss: {best_val_loss:.6f}")
 
 # ============================================================
 # 13. TRAINING LOSS GRAPH
@@ -791,6 +785,7 @@ save_figure(
         "d5_training_loss.png"
     )
 )
+
 
 
 # ============================================================
@@ -852,17 +847,44 @@ y_val = labels[val_idx].astype(np.uint8)
 y_test = labels[test_idx].astype(np.uint8)
 
 
+# ------------------------------------------------------------
+# Prediction Probability Analysis
+# ------------------------------------------------------------
+
+print("\n--- Prediction Probability Analysis ---")
+
+print("\nValidation:")
+print(f"Mean risk: {val_prob.mean():.6f}")
+print(f"Minimum risk: {val_prob.min():.6f}")
+print(f"Maximum risk: {val_prob.max():.6f}")
+
+print("\nTest:")
+print(f"Mean risk: {test_prob.mean():.6f}")
+print(f"Minimum risk: {test_prob.min():.6f}")
+print(f"Maximum risk: {test_prob.max():.6f}")
+
+failure_probs = test_prob[y_test == 1]
+success_probs = test_prob[y_test == 0]
+
+print("\nRisk comparison:")
+
+if len(failure_probs) > 0:
+    print(f"Mean failure risk: {failure_probs.mean():.6f}")
+    print(f"Mean success risk: {success_probs.mean():.6f}")
+else:
+    print("No failures found in the test set.")
+
 # ============================================================
 # 15. THRESHOLD SELECTION
 # ============================================================
 
 print("\nSelecting threshold using validation data...")
 
-candidate_thresholds = np.linspace(
-    0.001,
-    0.999,
-    N_THRESHOLDS
+candidate_thresholds = np.quantile(
+    val_prob,
+    np.linspace(0.5, 1.0, 199)
 )
+
 
 best_threshold = None
 
@@ -933,23 +955,53 @@ print("Validation conditional LER:", best_val_ler)
 # 16. CLASSIFICATION METRICS
 # ============================================================
 
-test_pred_05 = (
-    test_prob >= 0.5
+print("\nSelecting classification threshold using validation data...")
+
+# Find the best F1 threshold using validation predictions only
+
+p, r, thresholds = precision_recall_curve(
+    y_val,
+    val_prob
+)
+
+f1_scores = (
+    2 * p * r /
+    (p + r + 1e-12)
+)
+
+best_f1_idx = np.argmax(f1_scores[:-1])
+
+best_f1_threshold = float(
+    thresholds[best_f1_idx]
+)
+
+print(
+    "Best F1 threshold:",
+    best_f1_threshold
+)
+
+# Apply the selected threshold to test predictions
+
+test_pred_f1 = (
+    test_prob >= best_f1_threshold
 ).astype(np.uint8)
+
+
+# Calculate classification metrics
 
 classification_metrics = {
 
     "accuracy": float(
         accuracy_score(
             y_test,
-            test_pred_05
+            test_pred_f1
         )
     ),
 
     "precision": float(
         precision_score(
             y_test,
-            test_pred_05,
+            test_pred_f1,
             zero_division=0
         )
     ),
@@ -957,7 +1009,7 @@ classification_metrics = {
     "recall": float(
         recall_score(
             y_test,
-            test_pred_05,
+            test_pred_f1,
             zero_division=0
         )
     ),
@@ -965,7 +1017,7 @@ classification_metrics = {
     "f1": float(
         f1_score(
             y_test,
-            test_pred_05,
+            test_pred_f1,
             zero_division=0
         )
     ),
@@ -983,6 +1035,9 @@ classification_metrics = {
     )
 }
 
+
+# Display classification metrics
+
 print("\nClassification metrics:")
 
 for name, value in classification_metrics.items():
@@ -991,14 +1046,13 @@ for name, value in classification_metrics.items():
         f"{name}: {value:.6f}"
     )
 
-
 # ============================================================
 # 17. CONFUSION MATRIX
 # ============================================================
 
 cm = confusion_matrix(
     y_test,
-    test_pred_05,
+    test_pred_f1,
     labels=[0, 1]
 )
 
@@ -1010,17 +1064,21 @@ disp = ConfusionMatrixDisplay(
     ]
 )
 
-fig, ax = plt.subplots(figsize=(6, 5))
+fig, ax = plt.subplots(figsize=(7, 6))
 
 disp.plot(
     ax=ax,
     cmap="Blues",
-    colorbar=False
+    colorbar=False,
+    values_format="d"
 )
 
 ax.set_title(
-    "Test Confusion Matrix"
+    f"Test Confusion Matrix (Threshold = {best_f1_threshold:.4f})"
 )
+
+ax.set_xlabel("Predicted label")
+ax.set_ylabel("True label")
 
 save_figure(
     os.path.join(
@@ -1028,7 +1086,6 @@ save_figure(
         "d5_confusion_matrix.png"
     )
 )
-
 
 # ============================================================
 # 18. CLASSIFICATION METRICS GRAPH
