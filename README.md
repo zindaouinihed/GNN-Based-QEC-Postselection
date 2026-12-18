@@ -44,11 +44,11 @@ The objective is to investigate whether high-risk shots can be identified and re
 | Metric | Result |
 |---|---:|
 | Total simulated shots | 20,000 |
-| Baseline logical failure rate | 0.13% |
-| ROC-AUC | 0.8672 |
-| Test retention | 76.83% |
-| Test rejection rate | 23.17% |
-| Post-selection logical failure rate | 0.0434% |
+| Baseline logical failure rate | 0.19% |
+| ROC-AUC | 0.7249 |
+| Test retention | 62.23% |
+| Test rejection rate | 37.77% |
+| TEST Post-selection logical failure rate | 0.1071% |
 
 These results are preliminary and should be interpreted cautiously because the experiment contains a relatively small number of logical failures.
 
